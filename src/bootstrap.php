@@ -14,7 +14,6 @@ date_default_timezone_set('America/Sao_Paulo');
         [$k, $v] = array_map('trim', explode('=', $line, 2));
         $v = trim($v, "\"'");
         $_ENV[$k] = $v;
-        putenv("$k=$v");
     }
 })();
 

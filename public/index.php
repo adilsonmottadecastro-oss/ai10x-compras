@@ -32,7 +32,7 @@ function upload(): array
     $f = $_FILES['file'] ?? null;
     if (!$f || $f['error'] !== UPLOAD_ERR_OK) Http::error('Envie uma imagem.');
     if ($f['size'] > 15 * 1024 * 1024) Http::error('Arquivo muito grande (máx. 15 MB).');
-    $mime = mime_content_type($f['tmp_name']) ?: 'image/jpeg';
+    $mime = function_exists('mime_content_type') ? (mime_content_type($f['tmp_name']) ?: $f['type']) : $f['type'];
     if (!preg_match('#^(image/(jpeg|png|webp|heic|heif)|application/pdf)$#', $mime)) Http::error('Formato não suportado.');
     return [file_get_contents($f['tmp_name']), $mime];
 }
