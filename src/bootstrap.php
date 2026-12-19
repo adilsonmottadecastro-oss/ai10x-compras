@@ -31,6 +31,11 @@ spl_autoload_register(function (string $class) {
 
 function env(string $key, ?string $default = null): ?string
 {
+    // Configurações salvas pelo app (tabela settings) têm prioridade, exceto as do banco
+    if (!str_starts_with($key, 'DB_')) {
+        $s = App\Settings::get($key);
+        if ($s !== null && $s !== '') return $s;
+    }
     $v = $_ENV[$key] ?? getenv($key);
     return ($v === false || $v === '') ? $default : $v;
 }

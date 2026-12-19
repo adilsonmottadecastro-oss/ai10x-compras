@@ -59,6 +59,8 @@ final class WhatsApp
         $msg = $d['message'] ?? [];
         $text = trim((string)($msg['conversation'] ?? $msg['extendedTextMessage']['text'] ?? $msg['imageMessage']['caption'] ?? ''));
         $hasImage = isset($msg['imageMessage']);
+        $doc = $msg['documentMessage'] ?? $msg['documentWithCaptionMessage']['message']['documentMessage'] ?? null;
+        $hasPdf = $doc && str_contains((string)($doc['mimetype'] ?? ''), 'pdf');
         $senderJid = $isGroup ? (string)($key['participantAlt'] ?? $key['participant'] ?? $d['participant'] ?? '') : (string)($key['remoteJidAlt'] ?? $jid);
         if (!str_contains($senderJid, '@s.whatsapp.net') && !empty($d['senderPn'])) $senderJid = (string)$d['senderPn'];
         $phone = preg_replace('/\D/', '', explode('@', $senderJid)[0]);
@@ -80,9 +82,13 @@ final class WhatsApp
         $householdId = null;
         if ($isGroup) {
             $householdId = Db::value('SELECT id FROM households WHERE wa_group_jid = ?', [$jid]);
-            if (!$householdId) return ['ignorado' => 'grupo não vinculado'];
+            // Grupo que não é de família = grupo de mercado: só lê encartes, nunca responde
+            if (!$householdId) return self::flyerSource($jid, true, $d, $msg, $text, $hasImage, $hasPdf);
         } elseif ($user) {
             $householdId = $user['household_id'];
+        } elseif ($hasImage || $hasPdf || Db::value('SELECT 1 FROM flyer_sources WHERE jid = ?', [$jid])) {
+            // Contato de mercado (lista de transmissão) mandando encarte
+            return self::flyerSource($jid, false, $d, $msg, $text, $hasImage, $hasPdf);
         } else {
             return self::reply($jid, "Olá! Sou o assistente do *AI10x Compras*.\nPara usar, crie sua conta no app e cadastre este número no seu perfil.\n" . env('APP_URL', ''));
         }
@@ -149,6 +155,49 @@ final class WhatsApp
             }
         }
         return self::reply($jid, '✅ Anotado: ' . implode(', ', $added) . $extra);
+    }
+
+    /** Registra o grupo/contato de mercado e lê o encarte se ele já estiver ligado a um mercado */
+    private static function flyerSource(string $jid, bool $isGroup, array $d, array $msg, string $text, bool $hasImage, bool $hasPdf): array
+    {
+        $src = Db::one('SELECT * FROM flyer_sources WHERE jid = ?', [$jid]);
+        if (!$src) {
+            $name = $isGroup ? self::groupName($jid) : ($d['pushName'] ?? null);
+            Db::insert('flyer_sources', ['jid' => $jid, 'name' => $name ? mb_substr($name, 0, 160) : null]);
+            $src = Db::one('SELECT * FROM flyer_sources WHERE jid = ?', [$jid]);
+        }
+        $isOffersText = !$hasImage && !$hasPdf && preg_match('/R\$\s*\d/u', $text) && mb_strlen($text) > 40;
+        if (!$hasImage && !$hasPdf && !$isOffersText) return ['ignorado' => 'grupo de mercado: sem encarte'];
+        Db::exec('UPDATE flyer_sources SET last_media_at = now(), media_count = media_count + 1 WHERE id = ?', [$src['id']]);
+        if (!$src['store_id'] || !$src['active']) return ['ignorado' => 'fonte de encarte ainda não ligada a um mercado'];
+        try {
+            if ($isOffersText) {
+                $media = ['text', $text, 'text/plain', 'whatsapp'];
+            } else {
+                $m = self::downloadMedia($d);
+                $media = $hasPdf ? ['pdf', $m['bin'], 'application/pdf', 'whatsapp'] : ['image', $m['bin'], $m['mime'], 'whatsapp'];
+            }
+            $r = Flyers::process((int)$src['store_id'], null, $media);
+            Db::log('encarte_whatsapp', ($src['name'] ?? $jid) . ': ' . ($r['novo'] ? $r['ofertas'] . ' ofertas' : 'repetido'));
+            return ['encarte' => $r];
+        } catch (\Throwable $e) {
+            Db::log('encarte_whatsapp', ($src['name'] ?? $jid) . ': erro - ' . $e->getMessage());
+            return ['erro' => $e->getMessage()];
+        }
+    }
+
+    private static function groupName(string $jid): ?string
+    {
+        $base = rtrim((string)env('EVOLUTION_URL'), '/');
+        if (!$base) return null;
+        try {
+            [$st, $body] = Http::request('GET', "$base/group/findGroupInfos/" . rawurlencode((string)env('EVOLUTION_INSTANCE')) . '?groupJid=' . rawurlencode($jid), [
+                'apikey: ' . env('EVOLUTION_APIKEY'),
+            ], null, 10);
+            return $st < 300 ? (json_decode($body, true)['subject'] ?? null) : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private static function userByPhone(string $phone): ?array

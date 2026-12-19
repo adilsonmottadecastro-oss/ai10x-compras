@@ -123,14 +123,16 @@ final class Flyers
         if ($id = Db::value('SELECT id FROM flyers WHERE store_id = ? AND content_hash = ?', [$storeId, $hash])) {
             return ['flyer_id' => (int)$id, 'novo' => false, 'ofertas' => (int)Db::value('SELECT offers_found FROM flyers WHERE id = ?', [$id])];
         }
-        $flyerId = Db::insert('flyers', ['store_id' => $storeId, 'source_url' => $url ?: 'upload', 'content_hash' => $hash, 'status' => 'processando']);
+        $flyerId = Db::insert('flyers', ['store_id' => $storeId, 'source_url' => $url ?: ($uploaded[3] ?? 'upload'), 'content_hash' => $hash, 'status' => 'processando']);
         try {
             $offers = [];
             $validUntil = null;
             foreach ($media as $m) {
-                $part = $m[0] === 'pdf'
-                    ? ['type' => 'file', 'file' => ['filename' => 'encarte.pdf', 'file_data' => 'data:application/pdf;base64,' . base64_encode($m[1])]]
-                    : OpenAI::image($m[1], $m[2] ?? 'image/jpeg');
+                $part = match ($m[0]) {
+                    'pdf' => ['type' => 'file', 'file' => ['filename' => 'encarte.pdf', 'file_data' => 'data:application/pdf;base64,' . base64_encode($m[1])]],
+                    'text' => ['type' => 'text', 'text' => "Mensagem de ofertas do mercado:\n" . mb_substr($m[1], 0, 20000)],
+                    default => OpenAI::image($m[1], $m[2] ?? 'image/jpeg'),
+                };
                 $o = OpenAI::json(self::prompt(), [['type' => 'text', 'text' => 'Encarte do mercado ' . $store['name'] . '. Hoje é ' . date('d/m/Y') . '.'], $part], env('OPENAI_MODEL_VISION'), 180);
                 if (!empty($o['valid_until']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $o['valid_until'])) $validUntil = $o['valid_until'];
                 foreach ($o['offers'] ?? [] as $of) $offers[] = $of;

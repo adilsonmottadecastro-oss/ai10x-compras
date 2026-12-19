@@ -642,6 +642,9 @@ async function viewMore() {
         <button class="btn primary">Salvar</button></form></div>
     <div class="card stack"><h2>🔔 Notificações</h2><p class="small muted">Avisos de promoção dos produtos que você compra e dos itens da sua lista.</p>
       <div class="row wrap"><button class="btn sm primary" onclick="enablePush(this)">Ativar notificações</button><button class="btn sm" onclick="run(this, async()=>toast('Enviadas: '+(await api('/push/test',{body:{}})).enviados))">Testar</button></div></div>
+    ${u.is_admin ? `<div class="card stack"><h2>🛠️ Administração</h2>
+      <p class="small muted">Chaves da OpenAI, Google Maps e WhatsApp, e os grupos de mercado que mandam encarte.</p>
+      <div class="row wrap"><button class="btn sm primary" onclick="adminSettings()">🔑 Configurações do sistema</button><button class="btn sm" onclick="adminSources()">📢 Grupos de encarte</button></div></div>` : ''}
     ${S.config.apk_url ? `<a class="btn block" href="${esc(S.config.apk_url)}">🤖 Baixar app Android (APK)</a>` : ''}
     <button class="btn danger block" onclick="logout()">Sair</button>
     <p class="tiny muted center">AI10x Compras · v1.0</p></div>`;
@@ -662,7 +665,7 @@ async function loadStores() {
   S.stores = await api('/stores').catch(() => []);
   const el = $('#stores');
   if (!el) return;
-  const st = { ativo: ['green', 'Encarte ativo'], encontrado: ['blue', 'Encarte encontrado'], manual: ['blue', 'Link manual'], pendente: ['', 'A verificar'], sem_site: ['', 'Sem site'], sem_encarte_no_site: ['orange', 'Sem encarte no site'], site_fora: ['red', 'Site fora do ar'] };
+  const st = { whatsapp: ['green', 'Encarte pelo WhatsApp'], ativo: ['green', 'Encarte ativo'], encontrado: ['blue', 'Encarte encontrado'], manual: ['blue', 'Link manual'], pendente: ['', 'A verificar'], sem_site: ['', 'Sem site'], sem_encarte_no_site: ['orange', 'Sem encarte no site'], site_fora: ['red', 'Site fora do ar'] };
   el.innerHTML = S.stores.length ? `<div class="list-plain">${S.stores.map((s) => `<div class="stack" style="gap:6px">
       <div class="row"><button class="icon-btn" style="width:30px;height:30px" onclick="favStore(${s.id}, ${!s.favorite})">${s.favorite ? '⭐' : '☆'}</button><div class="grow"><b>${esc(s.name)}</b><div class="small muted ellipsis">${km(s.distance_km)} ${s.address ? '· ' + esc(s.address) : ''}</div></div></div>
       <div class="row wrap"><span class="tag ${(st[s.flyer_status] || [''])[0]}">${(st[s.flyer_status] || ['', s.flyer_status])[1]}</span>${Number(s.ofertas_ativas) ? `<span class="tag orange">🔥 ${s.ofertas_ativas} ofertas</span>` : ''}${s.instagram ? `<a class="tag blue" href="https://instagram.com/${esc(s.instagram)}" target="_blank">@${esc(s.instagram)}</a>` : ''}</div>
@@ -714,6 +717,51 @@ async function enablePush(btn) {
     await api('/push/subscribe', { body: sub.toJSON() });
     toast('Notificações ativadas!');
   });
+}
+
+/* ================= ADMINISTRAÇÃO ================= */
+async function adminSettings() {
+  sheet('🔑 Configurações do sistema', loading());
+  const d = await api('/admin/settings');
+  $('.sheet-body').innerHTML = `<form class="stack" onsubmit="return saveSettings(event)" autocomplete="off">
+    ${d.fields.map((f) => `<div class="field"><label>${esc(f.label)} ${f.configured ? `<span class="tag green">✓ configurado${f.origin === '.env' ? ' no .env' : ''}</span>` : '<span class="tag">vazio</span>'}</label>
+      <input class="input" name="${f.key}" ${f.secret ? 'type="password" autocomplete="new-password"' : ''} value="${esc(f.value)}" placeholder="${f.secret && f.configured ? 'Deixe como está para manter' : ''}">
+      ${f.help ? `<span class="tiny muted">${esc(f.help)}</span>` : ''}</div>`).join('')}
+    <button class="btn primary block">Salvar</button>
+    <button type="button" class="btn block" onclick="run(this, async()=>{const r=await api('/admin/test-openai',{body:{}});toast((r.ok?'✅ ':'⚠️ ')+r.msg,5000)})">Testar chave da OpenAI</button>
+    <div class="card flat"><div class="small"><b>Webhook para a Evolution API</b> (evento MESSAGES_UPSERT):</div><div class="tiny" style="word-break:break-all">${esc(d.webhook_url)}</div></div>
+  </form>`;
+}
+async function saveSettings(e) {
+  e.preventDefault();
+  await run(e.target.querySelector('button.primary'), async () => {
+    await api('/admin/settings', { body: Object.fromEntries(new FormData(e.target)) });
+    S.config = await api('/config');
+    toast('Configurações salvas');
+    adminSettings();
+  });
+  return false;
+}
+async function adminSources() {
+  sheet('📢 Grupos de encarte', loading());
+  const d = await api('/admin/flyer-sources');
+  const opts = (sel) => `<option value="">— escolher mercado —</option>${d.stores.map((s) => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="novo">＋ Novo mercado…</option>`;
+  $('.sheet-body').innerHTML = `<div class="card flat small">Para receber encartes automaticamente:<br>
+      1. Entre com o número do sistema${S.config.whatsapp_number ? ` (<b>${esc(S.config.whatsapp_number)}</b>)` : ''} nos grupos de ofertas dos mercados, ou peça para o mercado salvar o número na lista de transmissão.<br>
+      2. Quando chegar o primeiro encarte, o grupo aparece aqui. Escolha de qual mercado ele é.<br>
+      3. A partir daí, toda imagem, PDF ou mensagem de oferta vira oferta no app. O sistema nunca responde nesses grupos.</div>
+    <div class="list-plain" style="margin-top:8px">${d.sources.length ? d.sources.map((s) => `<div class="stack" style="gap:6px">
+      <div class="row"><div class="grow"><b>${esc(s.name || (s.jid.endsWith('@g.us') ? 'Grupo sem nome' : 'Contato'))}</b><div class="tiny muted">${s.jid.endsWith('@g.us') ? 'Grupo' : 'Contato'} · ${s.media_count} encartes recebidos${s.last_media_at ? ' · último ' + dateBR(s.last_media_at) : ''}</div></div>
+      <span class="tag ${s.store_id && s.active ? 'green' : ''}">${s.store_id ? (s.active ? 'Lendo' : 'Pausado') : 'Sem mercado'}</span></div>
+      <div class="row"><select class="input" onchange="mapSource(${s.id}, this.value)">${opts(s.store_id)}</select>
+      ${s.store_id ? `<button class="btn sm" onclick="mapSource(${s.id}, ${s.store_id}, ${!s.active})">${s.active ? 'Pausar' : 'Ativar'}</button>` : ''}</div></div>`).join('')
+      : '<div class="muted small">Nenhum grupo ainda. Assim que o número do sistema receber um encarte num grupo de mercado, ele aparece aqui.</div>'}</div>`;
+}
+async function mapSource(id, storeId, active = true) {
+  const body = { active };
+  if (storeId === 'novo') { const n = prompt('Nome do mercado:'); if (!n) return adminSources(); body.new_store_name = n; }
+  else body.store_id = storeId ? Number(storeId) : null;
+  await run(null, async () => { await api('/admin/flyer-sources/' + id, { method: 'PATCH', body }); toast('Salvo'); adminSources(); });
 }
 
 window.addEventListener('DOMContentLoaded', boot);

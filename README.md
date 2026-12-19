@@ -42,9 +42,16 @@ histórico de preços, encartes dos mercados perto de casa lidos com IA, alertas
 
 ## Chaves necessárias
 
+As chaves podem ficar no `.env` ou ser coladas pelo app, em **Mais › Administração › Configurações do sistema** (só o primeiro usuário cadastrado, o administrador, vê essa tela). O que estiver no app vale mais que o `.env`. Há um botão para testar a chave da OpenAI.
+
+
 - **OpenAI** (`OPENAI_API_KEY`): encartes, foto de cupom, etiquetas, mensagens do WhatsApp, dicas.
 - **Google Maps Platform** (`GOOGLE_MAPS_API_KEY`): ativar *Places API (New)* e *Geocoding API*. A busca de mercados é feita sob demanda e guardada no banco, então o uso fica dentro da cota gratuita mensal.
 - **Cosmos** (opcional): nomes e fotos melhores para produtos brasileiros.
+
+## Encartes pelos grupos de WhatsApp dos mercados
+
+Coloque o número do sistema nos grupos de ofertas dos mercados (ou peça para o mercado salvar o número na lista de transmissão). Quando chega o primeiro encarte, o grupo aparece em **Mais › Administração › Grupos de encarte**; escolha de qual mercado ele é. Daí em diante, toda imagem, PDF ou mensagem com preços vira oferta no app. O sistema nunca responde nesses grupos.
 
 ## App Android
 

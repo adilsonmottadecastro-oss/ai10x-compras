@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
-use App\{Auth, Catalog, Db, Flyers, Http, Insights, Lists, Push, Receipts, Stores, Tools, WhatsApp};
+use App\{Auth, Catalog, Db, Flyers, Http, Insights, Lists, Push, Receipts, Settings, Stores, Tools, WhatsApp};
 
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -90,6 +90,30 @@ try {
         }
         Http::json(['ok' => true]);
     }
+    // Administração do sistema (primeiro usuário cadastrado é o administrador)
+    if (str_starts_with($r, '/admin/')) {
+        if (!$user['is_admin']) Http::error('Só o administrador do sistema pode fazer isso.', 403);
+        if ($r === '/admin/settings' && $method === 'GET') Http::json(['fields' => Settings::forScreen(),
+            'webhook_url' => rtrim((string)env('APP_URL', 'https://' . ($_SERVER['HTTP_HOST'] ?? '')), '/') . '/api/webhook/evolution?token=' . env('WEBHOOK_TOKEN')]);
+        if ($r === '/admin/settings' && $method === 'POST') { Settings::save($in); Http::json(['ok' => true, 'fields' => Settings::forScreen()]); }
+        if ($r === '/admin/test-openai' && $method === 'POST') Http::json(Settings::testOpenAI());
+        if ($r === '/admin/flyer-sources' && $method === 'GET') Http::json([
+            'sources' => Db::all('SELECT fs.*, s.name AS store_name FROM flyer_sources fs LEFT JOIN stores s ON s.id = fs.store_id ORDER BY fs.store_id NULLS FIRST, fs.last_media_at DESC NULLS LAST'),
+            'stores' => Db::all('SELECT id, name, address FROM stores WHERE active ORDER BY name'),
+        ]);
+        if ($p = route('/admin/flyer-sources/{id}', $r)) {
+            $storeId = $in['store_id'] ?? null;
+            if (!$storeId && !empty($in['new_store_name'])) {
+                $storeId = Db::insert('stores', ['name' => trim((string)$in['new_store_name']), 'flyer_status' => 'whatsapp']);
+                Db::exec('INSERT INTO household_stores (household_id, store_id) SELECT id, ? FROM households ON CONFLICT DO NOTHING', [$storeId]);
+            }
+            Db::exec('UPDATE flyer_sources SET store_id = ?, active = ? WHERE id = ?', [$storeId ?: null, ($in['active'] ?? true) ? 'true' : 'false', $p['id']]);
+            if ($storeId) Db::exec("UPDATE stores SET flyer_status = 'whatsapp' WHERE id = ?", [$storeId]);
+            Http::json(['ok' => true]);
+        }
+        Http::error('Rota não encontrada.', 404);
+    }
+
     $hid = Auth::householdId();
 
     if ($r === '/household' && $method === 'POST') {

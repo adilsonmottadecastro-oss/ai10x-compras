@@ -233,3 +233,22 @@ INSERT INTO categories (slug, name, icon, healthy_weight) VALUES
  ('utilidades','Utilidades e papelaria','📎',0),
  ('outros','Outros','🛒',0)
 ON CONFLICT (slug) DO NOTHING;
+
+-- Configurações do sistema editáveis pelo app (sobrepõem o .env)
+CREATE TABLE IF NOT EXISTS settings (
+    key             VARCHAR(60) PRIMARY KEY,
+    value           TEXT,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Grupos/contatos de WhatsApp que mandam encarte (o número do sistema participa do grupo do mercado)
+CREATE TABLE IF NOT EXISTS flyer_sources (
+    id              SERIAL PRIMARY KEY,
+    jid             VARCHAR(80) UNIQUE NOT NULL,     -- grupo (@g.us) ou contato
+    name            VARCHAR(160),
+    store_id        INT REFERENCES stores(id) ON DELETE SET NULL,
+    active          BOOLEAN NOT NULL DEFAULT true,
+    last_media_at   TIMESTAMPTZ,
+    media_count     INT NOT NULL DEFAULT 0,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
