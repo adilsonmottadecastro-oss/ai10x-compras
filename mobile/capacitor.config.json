@@ -1,0 +1,11 @@
+{
+  "appId": "br.com.ai10x.compras",
+  "appName": "AI10x Compras",
+  "webDir": "www",
+  "server": {
+    "url": "https://compras.ai10x.com.br",
+    "androidScheme": "https",
+    "allowNavigation": ["compras.ai10x.com.br", "*.ai10x.com.br"]
+  },
+  "android": { "allowMixedContent": false }
+}

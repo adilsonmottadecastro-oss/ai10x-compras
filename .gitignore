@@ -1,0 +1,7 @@
+.env
+/vendor/
+/node_modules/
+/android/app/build/
+/android/.gradle/
+*.log
+.DS_Store
